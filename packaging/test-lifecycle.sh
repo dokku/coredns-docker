@@ -65,7 +65,7 @@ assert "test -f /lib/systemd/system/coredns-docker.service"
 echo "==> User/group created and added to docker group"
 assert "getent passwd coredns-docker >/dev/null"
 assert "getent group coredns-docker >/dev/null"
-assert "id -nG coredns-docker | tr ' ' '\n' | grep -qx docker"
+assert "id -nG coredns-docker | tr ' ' '\n' | grep -x docker >/dev/null"
 
 echo "==> Unit is enabled"
 assert "systemctl is-enabled --quiet coredns-docker.service"
@@ -79,10 +79,10 @@ assert "systemctl is-active --quiet coredns-docker.service"
 
 echo "==> Wait up to 30s for service to bind UDP/1053"
 for _ in $(seq 1 30); do
-  if ss -uln | grep -qF ':1053'; then break; fi
+  if grep -qF ':1053' < <(ss -uln); then break; fi
   sleep 1
 done
-assert "ss -uln | grep -qF ':1053'"
+assert "grep -qF ':1053' < <(ss -uln)"
 
 echo "==> Synthetic SOA query succeeds"
 SOA="$(dig +short @127.0.0.1 -p 1053 docker. SOA)"
