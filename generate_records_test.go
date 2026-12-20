@@ -50,9 +50,10 @@ func TestGenerateRecords(t *testing.T) {
 	ctx := context.Background()
 
 	tests := []struct {
-		name     string
-		input    GenerateRecordsInput
-		expected generateRecordsExpected
+		name        string
+		input       GenerateRecordsInput
+		expected    generateRecordsExpected
+		allNetworks bool
 	}{
 		{
 			name: "basic container name",
@@ -1012,7 +1013,7 @@ func TestGenerateRecords(t *testing.T) {
 			},
 		},
 		{
-			name: "multi-network container with filter matching both",
+			name: "multi-network filter publishes names for the allowed endpoints",
 			input: GenerateRecordsInput{
 				Inspector: &mockContainerInspector{
 					inspections: map[string]container.InspectResponse{
@@ -1026,8 +1027,9 @@ func TestGenerateRecords(t *testing.T) {
 							Config: &container.Config{Labels: map[string]string{}},
 							NetworkSettings: &container.NetworkSettings{
 								Networks: map[string]*network.EndpointSettings{
-									"bridge": {IPAddress: "172.17.0.2"},
-									"custom": {IPAddress: "10.0.0.2"},
+									"bridge":  {IPAddress: "172.17.0.2"},
+									"custom":  {IPAddress: "10.0.0.2"},
+									"private": {IPAddress: "10.0.1.2"},
 								},
 							},
 						},
@@ -1042,14 +1044,19 @@ func TestGenerateRecords(t *testing.T) {
 			},
 			expected: generateRecordsExpected{
 				records: map[string][]net.IP{
-					"web.docker.": {net.ParseIP("172.17.0.2"), net.ParseIP("10.0.0.2")},
+					"web.bridge.docker.": {net.ParseIP("172.17.0.2")},
+					"web.custom.docker.": {net.ParseIP("10.0.0.2")},
 				},
 				srvs: map[string][]srvRecord{},
-				ptrs: map[string][]string{mustReverseAddr("172.17.0.2"): {"web.docker."}, mustReverseAddr("10.0.0.2"): {"web.docker."}},
+				ptrs: map[string][]string{
+					mustReverseAddr("172.17.0.2"): {"web.bridge.docker."},
+					mustReverseAddr("10.0.0.2"):   {"web.custom.docker."},
+				},
 			},
 		},
 		{
-			name: "multi-network container with no filter uses primary only",
+			name:        "multi-network container with no filter uses all networks",
+			allNetworks: true,
 			input: GenerateRecordsInput{
 				Inspector: &mockContainerInspector{
 					inspections: map[string]container.InspectResponse{
@@ -1078,10 +1085,14 @@ func TestGenerateRecords(t *testing.T) {
 			},
 			expected: generateRecordsExpected{
 				records: map[string][]net.IP{
-					"web.docker.": {net.ParseIP("172.17.0.2")},
+					"web.bridge.docker.": {net.ParseIP("172.17.0.2")},
+					"web.custom.docker.": {net.ParseIP("10.0.0.2")},
 				},
 				srvs: map[string][]srvRecord{},
-				ptrs: map[string][]string{mustReverseAddr("172.17.0.2"): {"web.docker."}},
+				ptrs: map[string][]string{
+					mustReverseAddr("172.17.0.2"): {"web.bridge.docker."},
+					mustReverseAddr("10.0.0.2"):   {"web.custom.docker."},
+				},
 			},
 		},
 		{
@@ -2047,7 +2058,7 @@ func TestGenerateRecords(t *testing.T) {
 			},
 		},
 		{
-			name: "multi-network same IP deduplicated",
+			name: "multi-network names sharing an IP both get PTR records",
 			input: GenerateRecordsInput{
 				Inspector: &mockContainerInspector{
 					inspections: map[string]container.InspectResponse{
@@ -2083,10 +2094,11 @@ func TestGenerateRecords(t *testing.T) {
 			},
 			expected: generateRecordsExpected{
 				records: map[string][]net.IP{
-					"web.docker.": {net.ParseIP("172.17.0.2")},
+					"web.bridge.docker.": {net.ParseIP("172.17.0.2")},
+					"web.custom.docker.": {net.ParseIP("172.17.0.2")},
 				},
 				srvs: map[string][]srvRecord{},
-				ptrs: map[string][]string{mustReverseAddr("172.17.0.2"): {"web.docker."}},
+				ptrs: map[string][]string{mustReverseAddr("172.17.0.2"): {"web.bridge.docker.", "web.custom.docker."}},
 			},
 		},
 		{
@@ -2495,7 +2507,7 @@ func TestGenerateRecords(t *testing.T) {
 			},
 		},
 		{
-			name: "host_mode unions names across multiple networks",
+			name: "host_mode qualifies names across multiple networks",
 			input: GenerateRecordsInput{
 				Inspector: &mockContainerInspector{
 					inspections: map[string]container.InspectResponse{
@@ -2542,14 +2554,16 @@ func TestGenerateRecords(t *testing.T) {
 			},
 			expected: generateRecordsExpected{
 				records: map[string][]net.IP{
-					"web.docker.":   {net.ParseIP("127.0.0.1")},
-					"alpha.docker.": {net.ParseIP("127.0.0.1")},
-					"beta.docker.":  {net.ParseIP("127.0.0.1")},
+					"web.bridge.docker.":   {net.ParseIP("127.0.0.1")},
+					"alpha.bridge.docker.": {net.ParseIP("127.0.0.1")},
+					"web.custom.docker.":   {net.ParseIP("127.0.0.1")},
+					"beta.custom.docker.":  {net.ParseIP("127.0.0.1")},
 				},
 				srvs: map[string][]srvRecord{
-					"_tcp._tcp.web.docker.":   {{target: "web.docker.", port: 18080}},
-					"_tcp._tcp.alpha.docker.": {{target: "alpha.docker.", port: 18080}},
-					"_tcp._tcp.beta.docker.":  {{target: "beta.docker.", port: 18080}},
+					"_tcp._tcp.web.bridge.docker.":   {{target: "web.bridge.docker.", port: 18080}},
+					"_tcp._tcp.alpha.bridge.docker.": {{target: "alpha.bridge.docker.", port: 18080}},
+					"_tcp._tcp.web.custom.docker.":   {{target: "web.custom.docker.", port: 18080}},
+					"_tcp._tcp.beta.custom.docker.":  {{target: "beta.custom.docker.", port: 18080}},
 				},
 				ptrs: map[string][]string{},
 			},
@@ -3717,7 +3731,8 @@ func TestGenerateRecords(t *testing.T) {
 			expected: generateRecordsExpected{},
 		},
 		{
-			name: "container with empty NetworkMode falls back to bridge",
+			name:        "container with empty NetworkMode discovers attached networks",
+			allNetworks: true,
 			input: GenerateRecordsInput{
 				Inspector: &mockContainerInspector{
 					inspections: map[string]container.InspectResponse{
@@ -3749,14 +3764,15 @@ func TestGenerateRecords(t *testing.T) {
 			},
 			expected: generateRecordsExpected{
 				records: map[string][]net.IP{
-					"web.docker.": {net.ParseIP("172.17.0.2")},
+					"web.bridge.docker.": {net.ParseIP("172.17.0.2")},
 				},
 				srvs: map[string][]srvRecord{},
-				ptrs: map[string][]string{mustReverseAddr("172.17.0.2"): {"web.docker."}},
+				ptrs: map[string][]string{mustReverseAddr("172.17.0.2"): {"web.bridge.docker."}},
 			},
 		},
 		{
-			name: "container with default NetworkMode falls back to bridge",
+			name:        "container with default NetworkMode discovers attached networks",
+			allNetworks: true,
 			input: GenerateRecordsInput{
 				Inspector: &mockContainerInspector{
 					inspections: map[string]container.InspectResponse{
@@ -3788,14 +3804,15 @@ func TestGenerateRecords(t *testing.T) {
 			},
 			expected: generateRecordsExpected{
 				records: map[string][]net.IP{
-					"web.docker.": {net.ParseIP("172.17.0.2")},
+					"web.bridge.docker.": {net.ParseIP("172.17.0.2")},
 				},
 				srvs: map[string][]srvRecord{},
-				ptrs: map[string][]string{mustReverseAddr("172.17.0.2"): {"web.docker."}},
+				ptrs: map[string][]string{mustReverseAddr("172.17.0.2"): {"web.bridge.docker."}},
 			},
 		},
 		{
-			name: "container whose primary network is not in NetworkSettings is skipped",
+			name:        "container whose primary network is absent still uses attached networks",
+			allNetworks: true,
 			input: GenerateRecordsInput{
 				Inspector: &mockContainerInspector{
 					inspections: map[string]container.InspectResponse{
@@ -3825,7 +3842,12 @@ func TestGenerateRecords(t *testing.T) {
 				Zones:       []string{"docker."},
 				LabelPrefix: "com.dokku.coredns-docker",
 			},
-			expected: generateRecordsExpected{},
+			expected: generateRecordsExpected{
+				records: map[string][]net.IP{
+					"web.bridge.docker.": {net.ParseIP("172.17.0.2")},
+				},
+				ptrs: map[string][]string{mustReverseAddr("172.17.0.2"): {"web.bridge.docker."}},
+			},
 		},
 		{
 			name: "container with non-numeric SRV label port is skipped",
@@ -4718,7 +4740,7 @@ func TestGenerateRecords(t *testing.T) {
 			},
 		},
 		{
-			name: "multi-network SRV label fires dup check on second network",
+			name: "multi-network SRV and wildcard records use network-qualified names",
 			input: GenerateRecordsInput{
 				Inspector: &mockContainerInspector{
 					inspections: map[string]container.InspectResponse{
@@ -4749,28 +4771,24 @@ func TestGenerateRecords(t *testing.T) {
 				},
 				Zones:       []string{"docker."},
 				LabelPrefix: "com.dokku.coredns-docker",
-				// Filter selects both networks so the container is processed twice.
-				// On the second pass, the SRV emission at _http._tcp.web.docker.
-				// hits the isDupSrv branch because the first pass already wrote
-				// an identical entry.
-				Networks: []string{"bridge", "custom"},
+				Networks:    []string{"bridge", "custom"},
 			},
 			expected: generateRecordsExpected{
 				records: map[string][]net.IP{
-					"web.docker.":   {net.ParseIP("172.17.0.2"), net.ParseIP("10.0.0.2")},
-					"*.web.docker.": {net.ParseIP("172.17.0.2"), net.ParseIP("10.0.0.2")},
+					"web.bridge.docker.":   {net.ParseIP("172.17.0.2")},
+					"*.web.bridge.docker.": {net.ParseIP("172.17.0.2")},
+					"web.custom.docker.":   {net.ParseIP("10.0.0.2")},
+					"*.web.custom.docker.": {net.ParseIP("10.0.0.2")},
 				},
 				srvs: map[string][]srvRecord{
-					"_http._tcp.web.docker.": {
-						{target: "web.docker.", port: 80},
-					},
-					"_http._tcp.*.web.docker.": {
-						{target: "web.docker.", port: 80},
-					},
+					"_http._tcp.web.bridge.docker.":   {{target: "web.bridge.docker.", port: 80}},
+					"_http._tcp.*.web.bridge.docker.": {{target: "web.bridge.docker.", port: 80}},
+					"_http._tcp.web.custom.docker.":   {{target: "web.custom.docker.", port: 80}},
+					"_http._tcp.*.web.custom.docker.": {{target: "web.custom.docker.", port: 80}},
 				},
 				ptrs: map[string][]string{
-					mustReverseAddr("172.17.0.2"): {"web.docker."},
-					mustReverseAddr("10.0.0.2"):   {"web.docker."},
+					mustReverseAddr("172.17.0.2"): {"web.bridge.docker."},
+					mustReverseAddr("10.0.0.2"):   {"web.custom.docker."},
 				},
 			},
 		},
@@ -4880,6 +4898,10 @@ func TestGenerateRecords(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// Tests of the existing unqualified naming mode use an explicit filter.
+			if len(tt.input.Networks) == 0 && !tt.allNetworks {
+				tt.input.Networks = []string{"bridge"}
+			}
 			records, srvs, ptrs, cnames, txts := generateRecords(ctx, tt.input)
 
 			// Check records
@@ -5084,6 +5106,7 @@ func TestGenerateRecordsNameFromLabels(t *testing.T) {
 		},
 		Zones:       []string{"docker."},
 		LabelPrefix: "com.dokku.coredns-docker",
+		Networks:    []string{"bridge"},
 		NameTemplates: []*template.Template{
 			mustTmpl(`{{label "com.dokku.app-name"}}.{{label "com.dokku.process-type"}}`),
 			mustTmpl(`{{label "com.dokku.app-name"}}`),

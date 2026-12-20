@@ -219,7 +219,7 @@ assert_output_contains() {
 @test "[e2e] A record: basic container resolves" {
   docker run -d --name coredns-e2e-web --network bridge alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-web.${COREDNS_ZONE}"
+  run wait_for_record "coredns-e2e-web.bridge.${COREDNS_ZONE}"
   assert_success
   [[ "$output" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
@@ -235,9 +235,9 @@ assert_output_contains() {
     --label "com.dokku.coredns-docker/srv._tcp._http=80" \
     alpine sleep 3600
 
-  run wait_for_record "_http._tcp.coredns-e2e-srvweb.${COREDNS_ZONE}" "SRV"
+  run wait_for_record "_http._tcp.coredns-e2e-srvweb.bridge.${COREDNS_ZONE}" "SRV"
   assert_success
-  assert_output_contains "80 coredns-e2e-srvweb.${COREDNS_ZONE}."
+  assert_output_contains "80 coredns-e2e-srvweb.bridge.${COREDNS_ZONE}."
 
   docker rm -f coredns-e2e-srvweb
 }
@@ -245,10 +245,10 @@ assert_output_contains() {
 @test "[e2e] NODATA: AAAA query for IPv4-only container returns empty answer" {
   docker run -d --name coredns-e2e-v4only --network bridge alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-v4only.${COREDNS_ZONE}" "A"
+  run wait_for_record "coredns-e2e-v4only.bridge.${COREDNS_ZONE}" "A"
   assert_success
 
-  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-v4only.${COREDNS_ZONE}" AAAA
+  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-v4only.bridge.${COREDNS_ZONE}" AAAA
   assert_success
   assert_output_contains "status: NOERROR"
   assert_output_contains "ANSWER: 0"
@@ -311,14 +311,14 @@ EOF
   fi
 
   # AAAA forward lookup returns the container's global IPv6 address.
-  run wait_for_record_on_port "coredns-e2e-ipv6.${COREDNS_ZONE}" "AAAA" "$IPV6_PORT"
+  run wait_for_record_on_port "coredns-e2e-ipv6.${IPV6_NETWORK}.${COREDNS_ZONE}" "AAAA" "$IPV6_PORT"
   assert_success
   assert_equal "$expected_ip" "$output"
 
   # ip6.arpa PTR resolves back to the container FQDN.
   run dig +short +time=2 +tries=1 @127.0.0.1 -p "$IPV6_PORT" -x "$expected_ip"
   assert_success
-  assert_output_contains "coredns-e2e-ipv6.${COREDNS_ZONE}."
+  assert_output_contains "coredns-e2e-ipv6.${IPV6_NETWORK}.${COREDNS_ZONE}."
 
   # Cleanup
   docker rm -f coredns-e2e-ipv6
@@ -329,7 +329,7 @@ EOF
 }
 
 @test "[e2e] nonexistent container: query returns NXDOMAIN" {
-  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-nonexistent.${COREDNS_ZONE}" A
+  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-nonexistent.bridge.${COREDNS_ZONE}" A
   assert_success
   assert_output_contains "status: NXDOMAIN"
 }
@@ -352,7 +352,7 @@ EOF
 }
 
 @test "[e2e] NXDOMAIN: response includes SOA in authority section" {
-  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-soa-nonexistent.${COREDNS_ZONE}" A
+  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-soa-nonexistent.bridge.${COREDNS_ZONE}" A
   assert_success
   assert_output_contains "status: NXDOMAIN"
   assert_output_contains "AUTHORITY: 1"
@@ -362,10 +362,10 @@ EOF
 @test "[e2e] NODATA: response includes SOA in authority section" {
   docker run -d --name coredns-e2e-nodata-soa --network bridge alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-nodata-soa.${COREDNS_ZONE}" "A"
+  run wait_for_record "coredns-e2e-nodata-soa.bridge.${COREDNS_ZONE}" "A"
   assert_success
 
-  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-nodata-soa.${COREDNS_ZONE}" AAAA
+  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-nodata-soa.bridge.${COREDNS_ZONE}" AAAA
   assert_success
   assert_output_contains "status: NOERROR"
   assert_output_contains "ANSWER: 0"
@@ -378,18 +378,18 @@ EOF
 @test "[e2e] container removal: record is cleared after container is removed" {
   docker run -d --name coredns-e2e-ephemeral --network bridge alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-ephemeral.${COREDNS_ZONE}"
+  run wait_for_record "coredns-e2e-ephemeral.bridge.${COREDNS_ZONE}"
   assert_success
   [[ -n "$output" ]]
 
   # Remove container and wait for record to disappear
   docker rm -f coredns-e2e-ephemeral
 
-  run wait_for_record_gone "coredns-e2e-ephemeral.${COREDNS_ZONE}"
+  run wait_for_record_gone "coredns-e2e-ephemeral.bridge.${COREDNS_ZONE}"
   assert_success
 
   # Verify record is gone
-  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-ephemeral.${COREDNS_ZONE}" A
+  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-ephemeral.bridge.${COREDNS_ZONE}" A
   assert_success
   assert_output_contains "status: NXDOMAIN"
 }
@@ -401,12 +401,12 @@ EOF
     alpine sleep 3600
 
   # Wait for alias record to appear
-  run wait_for_record "myalias.${COREDNS_ZONE}"
+  run wait_for_record "myalias.${TEST_NETWORK}.${COREDNS_ZONE}"
   assert_success
   [[ "$output" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
   # Also verify the container name itself resolves
-  run wait_for_record "coredns-e2e-aliased.${COREDNS_ZONE}"
+  run wait_for_record "coredns-e2e-aliased.${TEST_NETWORK}.${COREDNS_ZONE}"
   assert_success
   [[ "$output" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
@@ -419,7 +419,7 @@ EOF
     --label "com.docker.compose.service=mysvc" \
     alpine sleep 3600
 
-  run wait_for_record "myproj.mysvc.${COREDNS_ZONE}"
+  run wait_for_record "myproj.mysvc.bridge.${COREDNS_ZONE}"
   assert_success
   [[ "$output" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
@@ -432,18 +432,18 @@ EOF
     alpine sleep 3600
 
   # Verify container name resolves
-  run wait_for_record "coredns-e2e-hostname.${COREDNS_ZONE}"
+  run wait_for_record "coredns-e2e-hostname.bridge.${COREDNS_ZONE}"
   assert_success
   [[ "$output" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
   local container_ip="$output"
 
   # Verify first hostname resolves to same IP
-  run wait_for_record "myapp.${COREDNS_ZONE}"
+  run wait_for_record "myapp.bridge.${COREDNS_ZONE}"
   assert_success
   assert_equal "$container_ip" "$output"
 
   # Verify second hostname resolves to same IP
-  run wait_for_record "otherapp.${COREDNS_ZONE}"
+  run wait_for_record "otherapp.bridge.${COREDNS_ZONE}"
   assert_success
   assert_equal "$container_ip" "$output"
 
@@ -457,14 +457,14 @@ EOF
     alpine sleep 3600
 
   # Verify SRV record for container name
-  run wait_for_record "_http._tcp.coredns-e2e-hostname-srv.${COREDNS_ZONE}" "SRV"
+  run wait_for_record "_http._tcp.coredns-e2e-hostname-srv.bridge.${COREDNS_ZONE}" "SRV"
   assert_success
-  assert_output_contains "80 coredns-e2e-hostname-srv.${COREDNS_ZONE}."
+  assert_output_contains "80 coredns-e2e-hostname-srv.bridge.${COREDNS_ZONE}."
 
   # Verify SRV record for hostname label
-  run wait_for_record "_http._tcp.myapp.${COREDNS_ZONE}" "SRV"
+  run wait_for_record "_http._tcp.myapp.bridge.${COREDNS_ZONE}" "SRV"
   assert_success
-  assert_output_contains "80 myapp.${COREDNS_ZONE}."
+  assert_output_contains "80 myapp.bridge.${COREDNS_ZONE}."
 
   docker rm -f coredns-e2e-hostname-srv
 }
@@ -475,7 +475,7 @@ EOF
     alpine sleep 3600
 
   # Wait for the CNAME record to become resolvable.
-  run wait_for_record "coredns-e2e-cname.${COREDNS_ZONE}" "CNAME"
+  run wait_for_record "coredns-e2e-cname.bridge.${COREDNS_ZONE}" "CNAME"
   assert_success
   assert_equal "external.example.com." "$output"
 
@@ -488,7 +488,7 @@ EOF
     alpine sleep 3600
 
   # Wait for the CNAME entry to exist.
-  run wait_for_record "coredns-e2e-cname-a.${COREDNS_ZONE}" "CNAME"
+  run wait_for_record "coredns-e2e-cname-a.bridge.${COREDNS_ZONE}" "CNAME"
   assert_success
 
   # An A query against the cname name should return a CNAME RR (no recursion
@@ -496,7 +496,7 @@ EOF
   # emits just the ANSWER section in master-file format, which gives us a
   # single line to parse regardless of dig's header/stats layout.
   run dig +noall +answer +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" \
-    "coredns-e2e-cname-a.${COREDNS_ZONE}" A
+    "coredns-e2e-cname-a.bridge.${COREDNS_ZONE}" A
   assert_success
   # Expect exactly one record: a CNAME pointing at external.example.com.
   local -a fields
@@ -512,13 +512,13 @@ EOF
     --label "com.dokku.coredns-docker/cname=external.example.com" \
     alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-cname-noa.${COREDNS_ZONE}" "CNAME"
+  run wait_for_record "coredns-e2e-cname-noa.bridge.${COREDNS_ZONE}" "CNAME"
   assert_success
 
   # An A-only +short response must not contain any IPv4 address — only the
   # CNAME target string should appear. This catches any regression where the
   # plugin double-emits A records for cname containers.
-  run dig +short @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-cname-noa.${COREDNS_ZONE}" A
+  run dig +short @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-cname-noa.bridge.${COREDNS_ZONE}" A
   assert_success
   [[ ! "$output" =~ [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+ ]]
   assert_output_contains "external.example.com."
@@ -531,7 +531,7 @@ EOF
     --label "com.dokku.coredns-docker/txt=v=spf1 -all" \
     alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-txt.${COREDNS_ZONE}" "TXT"
+  run wait_for_record "coredns-e2e-txt.bridge.${COREDNS_ZONE}" "TXT"
   assert_success
   assert_output_contains "v=spf1 -all"
 
@@ -543,7 +543,7 @@ EOF
     --label "com.dokku.coredns-docker/txt._acme-challenge=tok123" \
     alpine sleep 3600
 
-  run wait_for_record "_acme-challenge.coredns-e2e-txt-keyed.${COREDNS_ZONE}" "TXT"
+  run wait_for_record "_acme-challenge.coredns-e2e-txt-keyed.bridge.${COREDNS_ZONE}" "TXT"
   assert_success
   assert_output_contains "tok123"
 
@@ -556,12 +556,12 @@ EOF
     alpine sleep 3600
 
   # The container still gets a normal A record.
-  run wait_for_record "coredns-e2e-txt-a.${COREDNS_ZONE}" "A"
+  run wait_for_record "coredns-e2e-txt-a.bridge.${COREDNS_ZONE}" "A"
   assert_success
   [[ "$output" =~ [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+ ]]
 
   # And the TXT label resolves at the same name.
-  run wait_for_record "coredns-e2e-txt-a.${COREDNS_ZONE}" "TXT"
+  run wait_for_record "coredns-e2e-txt-a.bridge.${COREDNS_ZONE}" "TXT"
   assert_success
   assert_output_contains "metadata=1"
 
@@ -572,11 +572,11 @@ EOF
   docker run -d --name coredns-e2e-txt-nodata --network bridge alpine sleep 3600
 
   # Wait for the A record so we know the container is registered.
-  run wait_for_record "coredns-e2e-txt-nodata.${COREDNS_ZONE}" "A"
+  run wait_for_record "coredns-e2e-txt-nodata.bridge.${COREDNS_ZONE}" "A"
   assert_success
 
   # A TXT query should return NOERROR with zero answers.
-  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-txt-nodata.${COREDNS_ZONE}" TXT
+  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-txt-nodata.bridge.${COREDNS_ZONE}" TXT
   assert_success
   assert_output_contains "status: NOERROR"
   assert_output_contains "ANSWER: 0"
@@ -589,14 +589,14 @@ EOF
     --label 'com.dokku.coredns-docker/txt="part1" "part2"' \
     alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-txt-multi.${COREDNS_ZONE}" "TXT"
+  run wait_for_record "coredns-e2e-txt-multi.bridge.${COREDNS_ZONE}" "TXT"
   assert_success
   # dig +short renders a multi-string TXT RR as `"part1" "part2"`.
   assert_output_contains "part1"
   assert_output_contains "part2"
 
   # Confirm it really is a single RR (ANSWER: 1) and not two RRs.
-  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-txt-multi.${COREDNS_ZONE}" TXT
+  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-txt-multi.bridge.${COREDNS_ZONE}" TXT
   assert_success
   assert_output_contains "ANSWER: 1"
 
@@ -608,7 +608,7 @@ EOF
     --label 'com.dokku.coredns-docker/txt="say \"hi\""' \
     alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-txt-esc.${COREDNS_ZONE}" "TXT"
+  run wait_for_record "coredns-e2e-txt-esc.bridge.${COREDNS_ZONE}" "TXT"
   assert_success
   # dig +short re-quotes the TXT character-string and re-escapes embedded
   # double-quotes, so the raw characters say "hi" appear as say \"hi\" in
@@ -625,7 +625,7 @@ EOF
     --label 'com.dokku.coredns-docker/txt="path\\to\\file"' \
     alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-txt-bs.${COREDNS_ZONE}" "TXT"
+  run wait_for_record "coredns-e2e-txt-bs.bridge.${COREDNS_ZONE}" "TXT"
   assert_success
   # The stored character-string is `path\to\file` (single backslashes).
   # dig +short re-escapes each backslash, so the visible output contains
@@ -644,7 +644,7 @@ EOF
     --label 'com.dokku.coredns-docker/txt="unterminated' \
     alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-txt-bad.${COREDNS_ZONE}" "TXT"
+  run wait_for_record "coredns-e2e-txt-bad.bridge.${COREDNS_ZONE}" "TXT"
   assert_success
   # The stored value is the literal 13-byte string `"unterminated`
   # (leading quote preserved). dig +short wraps the character-string in
@@ -661,14 +661,14 @@ EOF
     alpine sleep 3600
 
   # Wait for the CNAME so we know the container is registered.
-  run wait_for_record "coredns-e2e-txt-cname.${COREDNS_ZONE}" "CNAME"
+  run wait_for_record "coredns-e2e-txt-cname.bridge.${COREDNS_ZONE}" "CNAME"
   assert_success
 
   # A TXT query against a CNAME name returns the CNAME answer (per
   # RFC 1034 §3.6.2 — CNAME applies regardless of query type). The
   # answer section must contain the CNAME target and must NOT contain
   # the suppressed TXT metadata.
-  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-txt-cname.${COREDNS_ZONE}" TXT
+  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-txt-cname.bridge.${COREDNS_ZONE}" TXT
   assert_success
   assert_output_contains "status: NOERROR"
   assert_output_contains "external.example.com."
@@ -682,7 +682,7 @@ EOF
   docker run -d --name coredns-e2e-filtered --network coredns-e2e-unmonitored alpine sleep 3600
   sleep 2
 
-  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-filtered.${COREDNS_ZONE}" A
+  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-filtered.coredns-e2e-unmonitored.${COREDNS_ZONE}" A
   assert_success
   assert_output_contains "status: NXDOMAIN"
 
@@ -695,9 +695,9 @@ EOF
     --expose 5432 \
     alpine sleep 3600
 
-  run wait_for_record "_tcp._tcp.coredns-e2e-srvport.${COREDNS_ZONE}" "SRV"
+  run wait_for_record "_tcp._tcp.coredns-e2e-srvport.bridge.${COREDNS_ZONE}" "SRV"
   assert_success
-  assert_output_contains "5432 coredns-e2e-srvport.${COREDNS_ZONE}."
+  assert_output_contains "5432 coredns-e2e-srvport.bridge.${COREDNS_ZONE}."
 
   docker rm -f coredns-e2e-srvport
 }
@@ -705,10 +705,10 @@ EOF
 @test "[e2e] TTL: response has correct TTL value" {
   docker run -d --name coredns-e2e-ttl --network bridge alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-ttl.${COREDNS_ZONE}"
+  run wait_for_record "coredns-e2e-ttl.bridge.${COREDNS_ZONE}"
   assert_success
 
-  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-ttl.${COREDNS_ZONE}" A
+  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-ttl.bridge.${COREDNS_ZONE}" A
   assert_success
   # Match TTL of 10 in the ANSWER section regardless of whitespace format
   [[ "$output" =~ [[:space:]]10[[:space:]]+IN[[:space:]]+A[[:space:]] ]]
@@ -722,12 +722,12 @@ EOF
     alpine sleep 3600
 
   # Wait for the base record first
-  run wait_for_record "coredns-e2e-wildcard.${COREDNS_ZONE}"
+  run wait_for_record "coredns-e2e-wildcard.bridge.${COREDNS_ZONE}"
   assert_success
   local container_ip="$output"
 
   # Wildcard subdomain should resolve to same IP
-  run wait_for_record "anything.coredns-e2e-wildcard.${COREDNS_ZONE}"
+  run wait_for_record "anything.coredns-e2e-wildcard.bridge.${COREDNS_ZONE}"
   assert_success
   assert_equal "$container_ip" "$output"
 
@@ -739,11 +739,11 @@ EOF
     --label "com.dokku.coredns-docker/wildcard=true" \
     alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-wildcard-exact.${COREDNS_ZONE}"
+  run wait_for_record "coredns-e2e-wildcard-exact.bridge.${COREDNS_ZONE}"
   assert_success
 
   # The exact container name record should resolve (not via wildcard)
-  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-wildcard-exact.${COREDNS_ZONE}" A
+  run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" "coredns-e2e-wildcard-exact.bridge.${COREDNS_ZONE}" A
   assert_success
   assert_output_contains "status: NOERROR"
   assert_output_contains "ANSWER: 1"
@@ -756,12 +756,12 @@ EOF
     --label "com.dokku.coredns-docker/wildcard=true" \
     alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-wildcard-deep.${COREDNS_ZONE}"
+  run wait_for_record "coredns-e2e-wildcard-deep.bridge.${COREDNS_ZONE}"
   assert_success
 
   # Deep subdomain should NOT match the wildcard
   run dig +time=2 +tries=1 @127.0.0.1 -p "$COREDNS_PORT" \
-    "deep.sub.coredns-e2e-wildcard-deep.${COREDNS_ZONE}" A
+    "deep.sub.coredns-e2e-wildcard-deep.bridge.${COREDNS_ZONE}" A
   assert_success
   assert_output_contains "status: NXDOMAIN"
 
@@ -801,13 +801,13 @@ EOF
   docker run -d --name coredns-e2e-multizone --network bridge alpine sleep 3600
 
   # Verify resolution in first zone
-  run wait_for_record_on_port "coredns-e2e-multizone.docker.localhost" "A" "$MULTI_PORT"
+  run wait_for_record_on_port "coredns-e2e-multizone.bridge.docker.localhost" "A" "$MULTI_PORT"
   assert_success
   [[ "$output" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
   local ip1="$output"
 
   # Verify resolution in second zone
-  run wait_for_record_on_port "coredns-e2e-multizone.internal.localhost" "A" "$MULTI_PORT"
+  run wait_for_record_on_port "coredns-e2e-multizone.bridge.internal.localhost" "A" "$MULTI_PORT"
   assert_success
   [[ "$output" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
   local ip2="$output"
@@ -825,13 +825,13 @@ EOF
 @test "[e2e] PTR record: reverse DNS for container IP resolves" {
   docker run -d --name coredns-e2e-ptr --network bridge alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-ptr.${COREDNS_ZONE}"
+  run wait_for_record "coredns-e2e-ptr.bridge.${COREDNS_ZONE}"
   assert_success
   local container_ip="$output"
 
   run wait_for_ptr_record "$container_ip"
   assert_success
-  assert_output_contains "coredns-e2e-ptr.${COREDNS_ZONE}."
+  assert_output_contains "coredns-e2e-ptr.bridge.${COREDNS_ZONE}."
 
   docker rm -f coredns-e2e-ptr
 }
@@ -839,7 +839,7 @@ EOF
 @test "[e2e] PTR record: reverse DNS cleared after container removal" {
   docker run -d --name coredns-e2e-ptr-rm --network bridge alpine sleep 3600
 
-  run wait_for_record "coredns-e2e-ptr-rm.${COREDNS_ZONE}"
+  run wait_for_record "coredns-e2e-ptr-rm.bridge.${COREDNS_ZONE}"
   assert_success
   local container_ip="$output"
 
@@ -848,7 +848,7 @@ EOF
 
   docker rm -f coredns-e2e-ptr-rm
 
-  run wait_for_record_gone "coredns-e2e-ptr-rm.${COREDNS_ZONE}"
+  run wait_for_record_gone "coredns-e2e-ptr-rm.bridge.${COREDNS_ZONE}"
   assert_success
 
   # PTR should also be gone
@@ -869,7 +869,7 @@ docker.localhost:${HOSTMODE_PORT} {
     docker {
         zone docker.localhost
         ttl 10
-        networks bridge ${TEST_NETWORK}
+        networks bridge
         host_mode
     }
 }
@@ -922,7 +922,7 @@ docker.localhost:${HOSTMODE_PORT} {
     docker {
         zone docker.localhost
         ttl 10
-        networks bridge ${TEST_NETWORK}
+        networks bridge
         host_mode
     }
 }
@@ -968,7 +968,7 @@ docker.localhost:${HOSTMODE_PORT} in-addr.arpa:${HOSTMODE_PORT} ip6.arpa:${HOSTM
     docker {
         zone docker.localhost
         ttl 10
-        networks bridge ${TEST_NETWORK}
+        networks bridge
         host_mode
     }
 }
@@ -1021,7 +1021,7 @@ docker.localhost:${HOSTMODE_PORT} in-addr.arpa:${HOSTMODE_PORT} ip6.arpa:${HOSTM
     docker {
         zone docker.localhost
         ttl 10
-        networks bridge ${TEST_NETWORK}
+        networks bridge
         host_mode ptr
     }
 }
@@ -1073,7 +1073,7 @@ docker.localhost:${NFL_PORT} in-addr.arpa:${NFL_PORT} ip6.arpa:${NFL_PORT} {
     docker {
         zone docker.localhost
         ttl 10
-        networks bridge ${TEST_NETWORK}
+        networks bridge
         name_from_labels "{{label \"com.dokku.app-name\"}}.{{label \"com.dokku.process-type\"}}"
         name_from_labels "{{label \"com.dokku.app-name\"}}"
     }
@@ -1177,7 +1177,7 @@ docker.localhost:${NFL_PORT} in-addr.arpa:${NFL_PORT} ip6.arpa:${NFL_PORT} {
     docker {
         zone docker.localhost
         ttl 10
-        networks bridge ${TEST_NETWORK}
+        networks bridge
         name_from_labels "{{label \"com.dokku.app-name\"}}.{{label \"com.dokku.process-type\"}}"
     }
 }

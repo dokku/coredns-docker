@@ -105,7 +105,7 @@ Lower values recover faster from outages at the cost of slightly more reconnect 
 
 ## `networks`
 
-Limit the plugin to containers attached to a whitelist of Docker networks. If unset, all networks are considered.
+Limit the plugin to the listed Docker networks. If `networks` is omitted, the plugin considers all attached networks. With zero or multiple networks configured, DNS names include the network name, such as `web.frontend.docker.` and `web.backend.docker.`. The suffix depends on the configuration even when a container is attached to only one eligible network. With exactly one network configured, the name is `web.docker.`.
 
 **Why this exists:** Production hosts frequently run many unrelated Docker networks (`bridge`, an app network, a monitoring network, the swarm overlay, etc.). Without a whitelist, every container on every network would get DNS records, which is usually not what you want -- particularly if containers on different networks reuse the same name. `networks` restricts the plugin to the networks you care about.
 
@@ -116,7 +116,7 @@ docker {
 }
 ```
 
-Containers attached only to networks **not** in the list are ignored, even if they have matching labels. Containers attached to at least one whitelisted network are included and resolved via that network's IP.
+In this example, a container named `web` attached to both networks gets `web.bridge.docker.` and `web.my-custom-network.docker.`. Each name resolves to the container's IP on that network. The plugin ignores containers with no attachment to a listed network.
 
 See [examples/08-network-filtering](examples/08-network-filtering) for a runnable setup.
 

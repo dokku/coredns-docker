@@ -50,7 +50,7 @@ Start any Docker container and query it by name:
 
 ```bash
 docker run -d --name web nginx
-dig @127.0.0.1 -p 1053 web.docker +short
+dig @127.0.0.1 -p 1053 web.bridge.docker +short
 # → 172.17.0.2
 ```
 
