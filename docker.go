@@ -362,12 +362,16 @@ func (d *Docker) startEventLoop(ctx context.Context) {
 
 	filter := filters.NewArgs()
 	filter.Add("type", "container")
+	filter.Add("type", "network")
 	filter.Add("event", "start")
 	filter.Add("event", "die")
 	filter.Add("event", "destroy")
 	filter.Add("event", "stop")
 	filter.Add("event", "create")
 	filter.Add("event", "restart")
+	filter.Add("event", "connect")
+	filter.Add("event", "disconnect")
+	filter.Add("event", "rename")
 
 	backoff := 1 * time.Second
 
@@ -598,49 +602,33 @@ func generateRecords(ctx context.Context, input GenerateRecordsInput) (map[strin
 			inspect.Config = &container.Config{Labels: map[string]string{}}
 		}
 
-		// Determine the primary network name from NetworkMode
-		primaryNetworkName := string(inspect.HostConfig.NetworkMode)
-		if primaryNetworkName == "" || primaryNetworkName == "default" {
-			primaryNetworkName = "bridge"
-		}
-
-		// Determine which networks to process
+		// Select all attached networks, subject to the optional allowlist
 		type networkEntry struct {
 			name     string
 			settings *network.EndpointSettings
 		}
 		var networksToProcess []networkEntry
+		allowedSet := make(map[string]bool, len(input.Networks))
+		for _, n := range input.Networks {
+			allowedSet[n] = true
+		}
 
-		if len(input.Networks) > 0 {
-			// Filter mode: check ALL attached networks against the allowed list
-			allowedSet := make(map[string]bool, len(input.Networks))
-			for _, n := range input.Networks {
-				allowedSet[n] = true
+		// Sort network names for deterministic output
+		netNames := make([]string, 0, len(inspect.NetworkSettings.Networks))
+		for netName := range inspect.NetworkSettings.Networks {
+			netNames = append(netNames, netName)
+		}
+		sort.Strings(netNames)
+
+		for _, netName := range netNames {
+			netSettings := inspect.NetworkSettings.Networks[netName]
+			if (len(input.Networks) == 0 || allowedSet[netName]) && netSettings != nil {
+				networksToProcess = append(networksToProcess, networkEntry{name: netName, settings: netSettings})
 			}
-			// Sort network names for deterministic output
-			netNames := make([]string, 0, len(inspect.NetworkSettings.Networks))
-			for netName := range inspect.NetworkSettings.Networks {
-				netNames = append(netNames, netName)
-			}
-			sort.Strings(netNames)
-			for _, netName := range netNames {
-				netSettings := inspect.NetworkSettings.Networks[netName]
-				if allowedSet[netName] && netSettings != nil {
-					networksToProcess = append(networksToProcess, networkEntry{name: netName, settings: netSettings})
-				}
-			}
-			if len(networksToProcess) == 0 {
-				log.Debugf("Container %s not on any allowed network", c.ID)
-				continue
-			}
-		} else {
-			// No filter: use the primary network only
-			netSettings, ok := inspect.NetworkSettings.Networks[primaryNetworkName]
-			if !ok || netSettings == nil {
-				log.Debugf("Container %s not on network %s", c.ID, primaryNetworkName)
-				continue
-			}
-			networksToProcess = []networkEntry{{name: primaryNetworkName, settings: netSettings}}
+		}
+		if len(networksToProcess) == 0 {
+			log.Debugf("Container %s not on any allowed network", c.ID)
+			continue
 		}
 
 		// Compute per-container data once
@@ -670,6 +658,37 @@ func generateRecords(ctx context.Context, input GenerateRecordsInput) (map[strin
 		// hostname-label names; the existing case-insensitive dedup below
 		// drops overlap.
 		templatedNames := renderNameTemplates(input.NameTemplates, baseName, c.ID, inspect.Config.Labels)
+
+		// Collect the names for the supplied networks
+		namesForNetworks := func(networks []networkEntry) []string {
+			names := []string{baseName}
+			for _, ne := range networks {
+				names = append(names, ne.settings.Aliases...)
+				names = append(names, ne.settings.DNSNames...)
+			}
+			if project != "" && service != "" {
+				names = append(names, project+"."+service)
+			}
+			names = append(names, hostnameNames...)
+			return append(names, templatedNames...)
+		}
+
+		// Qualify names whenever the server can publish more than one network.
+		networkNames := func(networks []networkEntry) []string {
+			if len(allowedSet) == 1 {
+				return namesForNetworks(networks)
+			}
+
+			var names []string
+			for _, ne := range networks {
+				for _, name := range namesForNetworks([]networkEntry{ne}) {
+					if name != "" {
+						names = append(names, name+"."+ne.name)
+					}
+				}
+			}
+			return names
+		}
 
 		// Parse wildcard label
 		wildcardLabel := input.LabelPrefix + "/wildcard"
@@ -736,16 +755,7 @@ func generateRecords(ctx context.Context, input GenerateRecordsInput) (map[strin
 			// Union names across all selected networks (same rule as host mode),
 			// because a CNAME has no IP affinity — the destination is the
 			// external name the user asked us to alias to.
-			names := []string{baseName}
-			for _, ne := range networksToProcess {
-				names = append(names, ne.settings.Aliases...)
-				names = append(names, ne.settings.DNSNames...)
-			}
-			if project != "" && service != "" {
-				names = append(names, project+"."+service)
-			}
-			names = append(names, hostnameNames...)
-			names = append(names, templatedNames...)
+			names := networkNames(networksToProcess)
 
 			seen := make(map[string]bool, len(names))
 			uniqueNames := names[:0]
@@ -835,16 +845,7 @@ func generateRecords(ctx context.Context, input GenerateRecordsInput) (map[strin
 
 			// In host mode there is only one logical destination, so union
 			// names across all selected networks.
-			names := []string{baseName}
-			for _, ne := range networksToProcess {
-				names = append(names, ne.settings.Aliases...)
-				names = append(names, ne.settings.DNSNames...)
-			}
-			if project != "" && service != "" {
-				names = append(names, project+"."+service)
-			}
-			names = append(names, hostnameNames...)
-			names = append(names, templatedNames...)
+			names := networkNames(networksToProcess)
 
 			// Deduplicate names (same rules as the default path).
 			seen := make(map[string]bool, len(names))
@@ -1090,16 +1091,7 @@ func generateRecords(ctx context.Context, input GenerateRecordsInput) (map[strin
 				continue
 			}
 
-			names := []string{baseName}
-			names = append(names, ne.settings.Aliases...)
-			names = append(names, ne.settings.DNSNames...)
-
-			if project != "" && service != "" {
-				names = append(names, project+"."+service)
-			}
-
-			names = append(names, hostnameNames...)
-			names = append(names, templatedNames...)
+			names := networkNames([]networkEntry{ne})
 
 			// Deduplicate names (case-insensitive, preserving insertion order) to
 			// avoid producing duplicate records when a container's name overlaps

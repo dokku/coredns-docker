@@ -79,6 +79,10 @@ func TestMain(m *testing.M) {
 func setupIntegrationDocker(t *testing.T, networks []string) (*Docker, *client.Client) {
 	t.Helper()
 
+	// Existing integration tests use unqualified names on the bridge network.
+	if len(networks) == 0 {
+		networks = []string{"bridge"}
+	}
 	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
 		t.Fatalf("Failed to create Docker client: %v", err)
@@ -547,6 +551,7 @@ func TestIntegrationMultiZone(t *testing.T) {
 		zones:       []string{"docker.", "internal."},
 		labelPrefix: "com.dokku.coredns-docker",
 		client:      cli,
+		networks:    []string{"bridge"},
 		records:     make(map[string][]net.IP),
 		srvs:        make(map[string][]srvRecord),
 	}

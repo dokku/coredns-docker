@@ -35,7 +35,7 @@ docker {
 * `ttl` **SECONDS** sets the TTL on all answers. Valid range is `0` to `3600`. Defaults to `30`. A TTL of `0` disables downstream caching.
 * `label_prefix` **PREFIX** sets the Docker label namespace the plugin reads when looking for custom records. Defaults to `com.dokku.coredns-docker`.
 * `max_backoff` **DURATION** caps the exponential backoff used when reconnecting to a Docker daemon that has become unreachable. Defaults to `60s`.
-* `networks` **NETWORK [NETWORK...]** whitelists the Docker networks the plugin serves. Containers attached only to non-whitelisted networks are ignored. If omitted, every network is served.
+* `networks` **NETWORK [NETWORK...]** limits which Docker networks the plugin serves. If omitted, the plugin considers all attached networks. Exactly one configured network yields names like `web.docker.`. With zero or multiple configured networks, names include the network, as in `web.app.docker.`.
 * `fallthrough` **[ZONES...]** If a query for a record in the zones for which the plugin is authoritative results in NXDOMAIN, normally that is what the response will be. However, if this option is specified, the query will instead be passed on down the plugin chain. If **[ZONES...]** is omitted, fallthrough happens for all zones for which the plugin is authoritative.
 * `host_mode` **[ptr]** resolves container names to the host IP and host port of each container's port bindings instead of the container's internal network IP. With the optional `ptr` flag, PTR records are also generated for host IPs (off by default to reduce reverse-lookup noise).
 * `name_from_labels` **TEMPLATE** registers an additional name source from a Go `text/template`. The directive is repeatable; each line is one template, evaluated independently per container. Templates can call `label "KEY"` (returns the value or aborts the template), `labelOr "KEY" "DEFAULT"`, and `hasLabel "KEY"`. A template that aborts contributes no name for that container. Multiple templates collapse onto the same FQDN when they render to identical strings, producing standard multi-A round-robin responses without per-container labels.
@@ -143,7 +143,7 @@ docker.:1053 {
 }
 ~~~
 
-Serve container names for a limited set of networks and forward everything else upstream through the *forward* plugin:
+Serve names such as `web.bridge.docker.` and `web.app.docker.` for two networks and forward other queries upstream through the *forward* plugin.
 
 ~~~ txt
 . :1053 {
